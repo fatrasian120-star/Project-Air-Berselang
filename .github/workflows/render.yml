@@ -1,0 +1,205 @@
+name: render
+
+on:
+  workflow_dispatch:
+    inputs:
+      cerita:
+        description: "Nama folder di stories/ (contoh: 002-pengairan-berselang)"
+        default: "002-pengairan-berselang"
+        required: true
+      paralel:
+        description: "Jumlah job paralel (scene dibagi rata ke sebanyak ini)"
+        type: choice
+        options: ["12", "20"]
+        default: "12"
+
+env:
+  CERITA: ${{ inputs.cerita }}
+
+jobs:
+  siapkan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      matrix: ${{ steps.bagi.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Buka proyek.zip
+        run: |
+          set -e
+          test -f proyek.zip || { echo "proyek.zip tidak ada di root repo"; exit 1; }
+          rm -rf _p && mkdir _p && unzip -q proyek.zip -d _p
+          CLI=$(find _p -path '*/engine/cli.py' | head -1)
+          test -n "$CLI" || { echo "engine/cli.py tidak ditemukan di dalam zip"; exit 1; }
+          PROJ=$(cd "$(dirname "$CLI")/.." && pwd)
+          test -d "$PROJ/stories/$CERITA" || { echo "folder stories/$CERITA tidak ada"; ls "$PROJ/stories"; exit 1; }
+          echo "PROJ=$PROJ" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Pasang dependensi
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg espeak-ng
+          pip install pillow numpy edge-tts pytest
+
+      - name: Tes dan validasi naskah
+        run: |
+          cd "$PROJ"
+          python -m pytest -q
+          python -m engine.cli validasi "stories/$CERITA/naskah.md"
+
+      - name: Storyboard dan suara
+        run: |
+          cd "$PROJ"
+          python -m engine.cli storyboard "stories/$CERITA"
+          python -m engine.cli suara "stories/$CERITA"
+          python - <<'PY'
+          import json, os
+          m = json.load(open(os.path.join("stories", os.environ["CERITA"], "suara", "manifest.json")))
+          print("mode suara:", m["mode"], "| total", m["total"], "dtk")
+          assert m["mode"] != "tanpa-suara", "Tidak ada suara (edge-tts dan espeak-ng gagal). Taruh suara/voice.mp3 di folder cerita."
+          PY
+
+      - name: Bagi scene ke job paralel
+        id: bagi
+        run: |
+          cd "$PROJ"
+          python -m engine.cli bagi "stories/$CERITA" "${{ inputs.paralel }}" > bagi.json
+          cat bagi.json
+          python - <<'PY'
+          import json, os
+          r = json.load(open("bagi.json"))
+          m = {"include": [{"n": "%02d" % i, "dari": a, "sampai": b} for i, (a, b) in enumerate(r)]}
+          open(os.environ["GITHUB_OUTPUT"], "a").write("matrix=" + json.dumps(m) + "\n")
+          PY
+
+      - name: Kemas storyboard dan suara
+        run: |
+          cd "$PROJ/stories/$CERITA"
+          tar czf "$PROJ/siap.tgz" storyboard.json suara
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: siap
+          path: ${{ env.PROJ }}/siap.tgz
+          retention-days: 2
+
+  render:
+    needs: siapkan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.siapkan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Buka proyek.zip
+        run: |
+          set -e
+          rm -rf _p && mkdir _p && unzip -q proyek.zip -d _p
+          CLI=$(find _p -path '*/engine/cli.py' | head -1)
+          PROJ=$(cd "$(dirname "$CLI")/.." && pwd)
+          echo "PROJ=$PROJ" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: siap
+          path: siap
+
+      - name: Pasang storyboard dan suara dari job siapkan
+        run: tar xzf siap/siap.tgz -C "$PROJ/stories/$CERITA"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Pasang dependensi
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          pip install pillow numpy
+          npm install -g playwright
+          playwright install --with-deps chromium
+          echo "NODE_PATH=$(npm root -g)" >> "$GITHUB_ENV"
+
+      - name: Render scene ${{ matrix.dari }} sampai ${{ matrix.sampai }} (indeks mulai 0)
+        run: |
+          cd "$PROJ"
+          python -m engine.cli bagian "stories/$CERITA" ${{ matrix.dari }} ${{ matrix.sampai }} "out/part-${{ matrix.n }}.mp4"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bagian-${{ matrix.n }}
+          path: ${{ env.PROJ }}/out/part-${{ matrix.n }}.mp4
+          retention-days: 2
+
+  gabung:
+    needs: [siapkan, render]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Buka proyek.zip
+        run: |
+          set -e
+          rm -rf _p && mkdir _p && unzip -q proyek.zip -d _p
+          CLI=$(find _p -path '*/engine/cli.py' | head -1)
+          PROJ=$(cd "$(dirname "$CLI")/.." && pwd)
+          echo "PROJ=$PROJ" >> "$GITHUB_ENV"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: siap
+          path: siap
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bagian-*
+          merge-multiple: true
+          path: bagian
+
+      - name: Pasang storyboard dan suara
+        run: tar xzf siap/siap.tgz -C "$PROJ/stories/$CERITA"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Pasang dependensi
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          pip install pillow numpy
+
+      - name: Gabung video dan audio
+        run: |
+          cd "$PROJ"
+          ls -la "$GITHUB_WORKSPACE/bagian"
+          python -m engine.cli gabung "stories/$CERITA" "out/$CERITA.mp4" "$GITHUB_WORKSPACE"/bagian/part-*.mp4
+          ls -la out
+
+      - name: QA dan paket upload
+        run: |
+          cd "$PROJ"
+          python -m engine.cli qa "stories/$CERITA" "out/$CERITA.mp4" || true
+          python -m engine.cli paket "stories/$CERITA" "out/$CERITA.mp4" || true
+          cat "stories/$CERITA/qa.md" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video-${{ inputs.cerita }}
+          path: |
+            ${{ env.PROJ }}/out/${{ inputs.cerita }}.mp4
+            ${{ env.PROJ }}/out/upload-*/**
+            ${{ env.PROJ }}/stories/${{ inputs.cerita }}/qa.md
+          retention-days: 14
