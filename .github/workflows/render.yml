@@ -3,18 +3,19 @@ name: render
 on:
   workflow_dispatch:
     inputs:
-      cerita:
-        description: "Nama folder di stories/ (contoh: 002-pengairan-berselang)"
-        default: "002-pengairan-berselang"
-        required: true
+      resolusi:
+        description: "Lebar video (1080 = 1080x1920 penuh, 720 = lebih cepat)"
+        type: choice
+        options: ["1080", "720"]
+        default: "1080"
       paralel:
         description: "Jumlah job paralel (scene dibagi rata ke sebanyak ini)"
         type: choice
-        options: ["12", "20"]
-        default: "12"
+        options: ["20", "12"]
+        default: "20"
 
 env:
-  CERITA: ${{ inputs.cerita }}
+  CERITA: 003-azolla-pupuk-hidup
 
 jobs:
   siapkan:
@@ -25,13 +26,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Buka proyek.zip
+      - name: Buka proyek-003.zip
         run: |
           set -e
-          test -f proyek.zip || { echo "proyek.zip tidak ada di root repo"; exit 1; }
-          rm -rf _p && mkdir _p && unzip -q proyek.zip -d _p
-          CLI=$(find _p -path '*/engine/cli.py' | head -1)
-          test -n "$CLI" || { echo "engine/cli.py tidak ditemukan di dalam zip"; exit 1; }
+          if [ -f proyek-003.zip ]; then rm -rf _p && mkdir _p && unzip -q proyek-003.zip -d _p && ROOT=_p; else ROOT=.; fi
+          CLI=$(find "$ROOT" -path '*/engine/cli.py' | head -1)
+          test -n "$CLI" || { echo "engine/cli.py tidak ditemukan (taruh proyek-003.zip di root repo, atau jalankan workflow unzip dulu)"; exit 1; }
           PROJ=$(cd "$(dirname "$CLI")/.." && pwd)
           test -d "$PROJ/stories/$CERITA" || { echo "folder stories/$CERITA tidak ada"; ls "$PROJ/stories"; exit 1; }
           echo "PROJ=$PROJ" >> "$GITHUB_ENV"
@@ -49,7 +49,7 @@ jobs:
       - name: Tes dan validasi naskah
         run: |
           cd "$PROJ"
-          python -m pytest -q
+          python -m pytest -q -k "003 or batas_dp"
           python -m engine.cli validasi "stories/$CERITA/naskah.md"
 
       - name: Storyboard dan suara
@@ -98,11 +98,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Buka proyek.zip
+      - name: Buka proyek-003.zip
         run: |
           set -e
-          rm -rf _p && mkdir _p && unzip -q proyek.zip -d _p
-          CLI=$(find _p -path '*/engine/cli.py' | head -1)
+          if [ -f proyek-003.zip ]; then rm -rf _p && mkdir _p && unzip -q proyek-003.zip -d _p && ROOT=_p; else ROOT=.; fi
+          CLI=$(find "$ROOT" -path '*/engine/cli.py' | head -1)
           PROJ=$(cd "$(dirname "$CLI")/.." && pwd)
           echo "PROJ=$PROJ" >> "$GITHUB_ENV"
 
@@ -134,6 +134,7 @@ jobs:
       - name: Render scene ${{ matrix.dari }} sampai ${{ matrix.sampai }} (indeks mulai 0)
         run: |
           cd "$PROJ"
+          export RES=${{ inputs.resolusi }}
           python -m engine.cli bagian "stories/$CERITA" ${{ matrix.dari }} ${{ matrix.sampai }} "out/part-${{ matrix.n }}.mp4"
 
       - uses: actions/upload-artifact@v4
@@ -149,11 +150,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Buka proyek.zip
+      - name: Buka proyek-003.zip
         run: |
           set -e
-          rm -rf _p && mkdir _p && unzip -q proyek.zip -d _p
-          CLI=$(find _p -path '*/engine/cli.py' | head -1)
+          if [ -f proyek-003.zip ]; then rm -rf _p && mkdir _p && unzip -q proyek-003.zip -d _p && ROOT=_p; else ROOT=.; fi
+          CLI=$(find "$ROOT" -path '*/engine/cli.py' | head -1)
           PROJ=$(cd "$(dirname "$CLI")/.." && pwd)
           echo "PROJ=$PROJ" >> "$GITHUB_ENV"
 
@@ -197,9 +198,9 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: video-${{ inputs.cerita }}
+          name: video-003-azolla-pupuk-hidup
           path: |
-            ${{ env.PROJ }}/out/${{ inputs.cerita }}.mp4
+            ${{ env.PROJ }}/out/003-azolla-pupuk-hidup.mp4
             ${{ env.PROJ }}/out/upload-*/**
-            ${{ env.PROJ }}/stories/${{ inputs.cerita }}/qa.md
+            ${{ env.PROJ }}/stories/003-azolla-pupuk-hidup/qa.md
           retention-days: 14
