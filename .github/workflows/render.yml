@@ -15,7 +15,7 @@ on:
         default: "20"
 
 env:
-  CERITA: 003-azolla-pupuk-hidup
+  CERITA: 004-biochar-sekam-padi
 
 jobs:
   siapkan:
@@ -26,12 +26,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Buka proyek-003.zip
+      - name: Buka proyek-004.zip
         run: |
           set -e
-          if [ -f proyek-003.zip ]; then rm -rf _p && mkdir _p && unzip -q proyek-003.zip -d _p && ROOT=_p; else ROOT=.; fi
+          if [ -f proyek-004.zip ]; then rm -rf _p && mkdir _p && unzip -q proyek-004.zip -d _p && ROOT=_p; else ROOT=.; fi
           CLI=$(find "$ROOT" -path '*/engine/cli.py' | head -1)
-          test -n "$CLI" || { echo "engine/cli.py tidak ditemukan (taruh proyek-003.zip di root repo, atau jalankan workflow unzip dulu)"; exit 1; }
+          test -n "$CLI" || { echo "engine/cli.py tidak ditemukan (taruh proyek-004.zip di root repo)"; exit 1; }
           PROJ=$(cd "$(dirname "$CLI")/.." && pwd)
           test -d "$PROJ/stories/$CERITA" || { echo "folder stories/$CERITA tidak ada"; ls "$PROJ/stories"; exit 1; }
           echo "PROJ=$PROJ" >> "$GITHUB_ENV"
@@ -49,7 +49,7 @@ jobs:
       - name: Tes dan validasi naskah
         run: |
           cd "$PROJ"
-          python -m pytest -q -k "003 or batas_dp"
+          python -m pytest -q -k "004 or batas_dp"
           python -m engine.cli validasi "stories/$CERITA/naskah.md"
 
       - name: Storyboard dan suara
@@ -61,7 +61,7 @@ jobs:
           import json, os
           m = json.load(open(os.path.join("stories", os.environ["CERITA"], "suara", "manifest.json")))
           print("mode suara:", m["mode"], "| total", m["total"], "dtk")
-          assert m["mode"] != "tanpa-suara", "Tidak ada suara (edge-tts dan espeak-ng gagal). Taruh suara/voice.mp3 di folder cerita."
+          assert m["mode"] != "tanpa-suara", "Tidak ada suara. Taruh suara/voice.mp3 di folder cerita."
           PY
 
       - name: Bagi scene ke job paralel
@@ -98,10 +98,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Buka proyek-003.zip
+      - name: Buka proyek-004.zip
         run: |
           set -e
-          if [ -f proyek-003.zip ]; then rm -rf _p && mkdir _p && unzip -q proyek-003.zip -d _p && ROOT=_p; else ROOT=.; fi
+          if [ -f proyek-004.zip ]; then rm -rf _p && mkdir _p && unzip -q proyek-004.zip -d _p && ROOT=_p; else ROOT=.; fi
           CLI=$(find "$ROOT" -path '*/engine/cli.py' | head -1)
           PROJ=$(cd "$(dirname "$CLI")/.." && pwd)
           echo "PROJ=$PROJ" >> "$GITHUB_ENV"
@@ -150,10 +150,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Buka proyek-003.zip
+      - name: Buka proyek-004.zip
         run: |
           set -e
-          if [ -f proyek-003.zip ]; then rm -rf _p && mkdir _p && unzip -q proyek-003.zip -d _p && ROOT=_p; else ROOT=.; fi
+          if [ -f proyek-004.zip ]; then rm -rf _p && mkdir _p && unzip -q proyek-004.zip -d _p && ROOT=_p; else ROOT=.; fi
           CLI=$(find "$ROOT" -path '*/engine/cli.py' | head -1)
           PROJ=$(cd "$(dirname "$CLI")/.." && pwd)
           echo "PROJ=$PROJ" >> "$GITHUB_ENV"
@@ -198,9 +198,9 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: video-003-azolla-pupuk-hidup
+          name: video-004-biochar-sekam-padi
           path: |
-            ${{ env.PROJ }}/out/003-azolla-pupuk-hidup.mp4
+            ${{ env.PROJ }}/out/004-biochar-sekam-padi.mp4
             ${{ env.PROJ }}/out/upload-*/**
-            ${{ env.PROJ }}/stories/003-azolla-pupuk-hidup/qa.md
+            ${{ env.PROJ }}/stories/004-biochar-sekam-padi/qa.md
           retention-days: 14
